@@ -31,6 +31,12 @@ jobs:
       - name: Exhaustive arithmetic model checks
         run: python -m pytest -q test/test_model.py
 
+      - name: Exhaustive signed operand-pair RTL check
+        run: |
+          iverilog -g2012 -s dot4_exhaustive_tb -o "$RUNNER_TEMP/dot4-exhaustive.vvp" \
+            src/tinyedgeai_core.v src/project.v test/dot4_exhaustive_tb.v
+          vvp "$RUNNER_TEMP/dot4-exhaustive.vvp"
+
       - name: Run tests
         run: |
           cd test
