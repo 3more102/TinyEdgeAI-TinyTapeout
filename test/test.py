@@ -195,3 +195,33 @@ async def test_randomized_reference_model(dut):
         activations = [rng.randint(-128, 127) for _ in range(4)]
         weights = [rng.randint(-128, 127) for _ in range(4)]
         await send_vector(dut, activations, weights)
+
+
+@cocotb.test()
+async def test_stall_preserves_nonzero_completed_result(dut):
+    """A disabled cycle must not clear the last committed inference."""
+    await start_clock(dut)
+    activations = [3, -2, 4, -1]
+    weights = [5, 6, -3, -4]
+    expected = u8(-5)
+    for previous in (17, -33, 127, -128):
+        for phase in range(4):
+            await reset(dut)
+            await send_vector(dut, [previous, 0, 0, 0], [1, 0, 0, 0])
+            held = u8(previous)
+            for index in range(phase):
+                await tick(dut, activations[index], weights[index])
+                assert int(dut.uo_out.value) == held
+
+            # The garbage pairs must not alter result, accumulator or phase.
+            for activation, weight in ((-128, -128), (127, -128), (55, -99)):
+                await tick(dut, activation, weight, enable=0)
+                assert int(dut.uo_out.value) == held
+
+            for index in range(phase, 4):
+                await tick(dut, activations[index], weights[index])
+                assert int(dut.uo_out.value) == (expected if index == 3 else held)
+
+            # A stall directly after publication also preserves the new result.
+            await tick(dut, 127, 127, enable=0)
+            assert int(dut.uo_out.value) == expected
