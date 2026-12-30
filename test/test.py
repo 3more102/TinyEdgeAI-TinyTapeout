@@ -195,3 +195,29 @@ async def test_randomized_reference_model(dut):
         activations = [rng.randint(-128, 127) for _ in range(4)]
         weights = [rng.randint(-128, 127) for _ in range(4)]
         await send_vector(dut, activations, weights)
+
+
+@cocotb.test()
+async def test_reset_overrides_disabled_accumulation(dut):
+    """Reset must clear a completed result and a paused partial transaction."""
+    await start_clock(dut)
+    for previous in (37, -41):
+        for phase in range(4):
+            await reset(dut)
+            await send_vector(dut, [previous, 0, 0, 0], [1, 0, 0, 0])
+            for index in range(phase):
+                await tick(dut, index + 2, 3)
+            assert int(dut.uo_out.value) == u8(previous)
+
+            # ena is held low throughout reset; reset has priority.
+            dut.rst_n.value = 0
+            for _ in range(2):
+                await tick(dut, -128, -128, enable=0)
+                assert int(dut.uo_out.value) == 0
+            dut.rst_n.value = 1
+            await tick(dut, 127, -128, enable=0)
+            assert int(dut.uo_out.value) == 0
+
+            # Exactly four fresh accepted samples are required after reset.
+            await send_vector(dut, [1, -2, 3, -4], [2, 3, 4, 5])
+            assert int(dut.uo_out.value) == u8(-12)
