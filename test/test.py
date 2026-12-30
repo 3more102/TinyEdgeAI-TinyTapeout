@@ -195,3 +195,26 @@ async def test_randomized_reference_model(dut):
         activations = [rng.randint(-128, 127) for _ in range(4)]
         weights = [rng.randint(-128, 127) for _ in range(4)]
         await send_vector(dut, activations, weights)
+
+
+@cocotb.test()
+async def test_single_active_reset_edge_restarts_vector(dut):
+    """One active clock edge with reset asserted is enough to clear state."""
+    await start_clock(dut)
+    for previous in (37, -41, 127, -128):
+        for phase in range(4):
+            await reset(dut)
+            await send_vector(dut, [previous, 0, 0, 0], [1, 0, 0, 0])
+            for index in range(phase):
+                await tick(dut, index + 2, 3)
+            assert int(dut.uo_out.value) == u8(previous)
+
+            # A single enabled reset edge discards pending data and cannot
+            # consume the deliberately nonzero input as a new sample.
+            dut.rst_n.value = 0
+            await tick(dut, -128, -128, enable=1)
+            assert int(dut.uo_out.value) == 0
+            dut.rst_n.value = 1
+
+            await send_vector(dut, [1, -2, 3, -4], [2, 3, 4, 5])
+            assert int(dut.uo_out.value) == u8(-12)
